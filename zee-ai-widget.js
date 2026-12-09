@@ -17,8 +17,21 @@
 
   widget.hidden = true;
 
+  function revealEmbeddedError(message) {
+    widget.hidden = false;
+    addMessage(message, 'error');
+    if (widget.hasAttribute('data-embedded')) {
+      launcher.hidden = true;
+      panel.hidden = false;
+      form.hidden = true;
+    }
+  }
+
   async function checkAccess() {
-    if (!config || !config.url || !config.publishableKey) return;
+    if (!config || !config.url || !config.publishableKey) {
+      revealEmbeddedError('The AI demo is unavailable in this environment. Please try the live website.');
+      return;
+    }
 
     try {
       const response = await fetch(
@@ -29,7 +42,16 @@
         },
       );
       const payload = await response.json();
-      if (!response.ok || payload.allowed !== true) return;
+      if (!response.ok || payload.allowed !== true) {
+        if (response.status === 403 && payload && payload.blocked === true) {
+          widget.hidden = true;
+          return;
+        }
+        revealEmbeddedError(payload && typeof payload.error === 'string'
+          ? payload.error
+          : 'The AI demo is temporarily unavailable. Please try again later.');
+        return;
+      }
 
       accessGranted = true;
       widget.hidden = false;
@@ -38,7 +60,7 @@
         panel.hidden = false;
       }
     } catch {
-      widget.hidden = true;
+      revealEmbeddedError('The AI demo could not be reached. Please check your connection and try again later.');
     }
   }
 
@@ -50,6 +72,18 @@
     message.textContent = text;
     messages.appendChild(message);
     messages.scrollTop = messages.scrollHeight;
+  }
+
+  function showLoading() {
+    messages.setAttribute('aria-busy', 'true');
+    const loading = document.createElement('div');
+    loading.className = 'zee-message zee-message-loading';
+    loading.setAttribute('role', 'status');
+    loading.setAttribute('aria-label', 'ZF AI Agent is processing your request');
+    loading.innerHTML = '<span></span><span></span><span></span><span class="visually-hidden">Processing response</span>';
+    messages.appendChild(loading);
+    messages.scrollTop = messages.scrollHeight;
+    return loading;
   }
 
   function getVisitorId() {
@@ -91,7 +125,9 @@
     addMessage(text, 'user');
     input.value = '';
     send.disabled = true;
+    send.textContent = 'Sending';
     input.disabled = true;
+    const loading = showLoading();
 
     try {
       const response = await fetch(config.url + '/functions/v1/zee-ai-demo', {
@@ -140,9 +176,12 @@
       const message = error instanceof Error
         ? error.message
         : 'Zee AI is temporarily unavailable. Please try again later.';
-      addMessage(message, 'assistant');
+      addMessage(message, 'error');
     } finally {
+      loading.remove();
+      messages.removeAttribute('aria-busy');
       send.disabled = false;
+      send.textContent = 'Send';
       input.disabled = false;
       input.focus();
     }
